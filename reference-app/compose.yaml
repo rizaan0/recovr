@@ -1,0 +1,128 @@
+# Reference fixture. Startup dependencies are not causal ground truth.
+# Origins and downstream effects live in scenarios/*.yaml.
+name: failguard-ref
+
+services:
+  postgres:
+    image: postgres:16
+    restart: "no"
+    environment:
+      POSTGRES_USER: ref
+      POSTGRES_PASSWORD: ref
+      POSTGRES_DB: ref
+      PGPASSWORD: ref
+    volumes:
+      - refdb:/var/lib/postgresql/data
+      - ./initdb:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "127.0.0.1:15432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ref -d ref && psql -U ref -d ref -c 'SELECT 1 FROM ref_fault'"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+      start_period: 5s
+
+  gateway:
+    image: failguard-ref-service:local
+    build: .
+    restart: "no"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    cpus: 1.0
+    mem_limit: 256m
+    environment:
+      REF_ROLE: gateway
+      OTEL_SERVICE_NAME: gateway
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      URL_ALPHA: http://alpha:8080
+      URL_BETA: http://beta:8080
+      URL_GAMMA: http://gamma:8080
+    ports:
+      - "127.0.0.1:18080:8080"
+      - "127.0.0.1:19090:9090"
+    depends_on:
+      alpha:
+        condition: service_healthy
+      gamma:
+        condition: service_healthy
+    healthcheck: &app_health
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/live', timeout=2)"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 5s
+
+  alpha:
+    image: failguard-ref-service:local
+    build: .
+    restart: "no"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    cpus: 1.0
+    mem_limit: 256m
+    environment:
+      REF_ROLE: alpha
+      OTEL_SERVICE_NAME: alpha
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      URL_ALPHA: http://alpha:8080
+      URL_BETA: http://beta:8080
+      URL_GAMMA: http://gamma:8080
+    ports:
+      - "127.0.0.1:18081:8080"
+      - "127.0.0.1:19091:9090"
+    depends_on:
+      beta:
+        condition: service_healthy
+    healthcheck: *app_health
+
+  beta:
+    image: failguard-ref-service:local
+    build: .
+    restart: "no"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    cpus: 1.0
+    mem_limit: 256m
+    environment:
+      REF_ROLE: beta
+      OTEL_SERVICE_NAME: beta
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      DATABASE_URL: postgresql://refapp:refapp@postgres:5432/ref
+      URL_ALPHA: http://alpha:8080
+      URL_BETA: http://beta:8080
+      URL_GAMMA: http://gamma:8080
+    ports:
+      - "127.0.0.1:18082:8080"
+      - "127.0.0.1:19092:9090"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck: *app_health
+
+  gamma:
+    image: failguard-ref-service:local
+    build: .
+    restart: "no"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    cpus: 1.0
+    mem_limit: 256m
+    environment:
+      REF_ROLE: gamma
+      OTEL_SERVICE_NAME: gamma
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      DATABASE_URL: postgresql://refapp:refapp@postgres:5432/ref
+      URL_ALPHA: http://alpha:8080
+      URL_BETA: http://beta:8080
+      URL_GAMMA: http://gamma:8080
+    ports:
+      - "127.0.0.1:18083:8080"
+      - "127.0.0.1:19093:9090"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck: *app_health
+
+volumes:
+  refdb:
