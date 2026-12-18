@@ -1,0 +1,30 @@
+id: cpu-alpha
+title: CPU saturation in alpha
+hypothesis: Alpha burns a core and spins on the request path. Gateway waits on alpha. Beta stays fast and its CPU stays quiet, so the dependency is not the origin.
+misleading_symptom: Gateway latency rises because it waits on alpha. The callee beta does not contain the extra time.
+origins: [alpha]
+downstream_effects:
+  - service: gateway
+    symptom: latency
+    because_of: alpha
+unaffected: [beta, gamma, postgres]
+must_not_rank_as_origin: [gateway, beta, gamma, postgres, loadgen, scenario_runner]
+excluded_from_ranking: [loadgen, scenario_runner]
+actions:
+  - service: alpha
+    fault: {cpu: true, cpu_spin_ms: 200}
+load_rps: 2
+warmup_seconds: 0.5
+expected_trace:
+  mode: cpu
+  cpu_service: alpha
+  quiet_services: [beta, gamma]
+  min_cores: 0.45
+  max_quiet_cores: 0.4
+  min_spin_ms: 150
+  max_fast_ms: 350
+cleanup:
+  - clear_service_faults
+  - reset_database_delay
+  - release_held_connections
+  - ensure_services_running
