@@ -1,0 +1,6 @@
+tests
+runner
+scenarios
+reports
+**/__pycache__
+**/.pytest_cache
