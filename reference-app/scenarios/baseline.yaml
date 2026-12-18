@@ -1,0 +1,20 @@
+id: baseline
+title: No-fault steady load
+hypothesis: Steady traffic without an injected fault leaves every rankable service healthy. Nothing is an origin.
+misleading_symptom: Busy services during ordinary traffic are not root causes.
+origins: []
+downstream_effects: []
+unaffected: [gateway, alpha, beta, gamma, postgres]
+must_not_rank_as_origin: [gateway, alpha, beta, gamma, postgres, loadgen, scenario_runner]
+excluded_from_ranking: [loadgen, scenario_runner]
+actions: []
+load_rps: 4
+warmup_seconds: 0.5
+expected_trace:
+  mode: baseline
+  max_p95_ms: 800
+cleanup:
+  - clear_service_faults
+  - reset_database_delay
+  - release_held_connections
+  - ensure_services_running
