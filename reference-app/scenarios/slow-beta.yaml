@@ -1,0 +1,31 @@
+id: slow-beta
+title: Server-side delay in beta
+hypothesis: An 800ms delay inside beta, after its database connection is closed, slows alpha and gateway. Gamma does not call beta and stays fast.
+misleading_symptom: Gateway and alpha show the largest user-visible wait because they are blocked on beta. Latency size alone points at the entry service.
+origins: [beta]
+downstream_effects:
+  - service: alpha
+    symptom: latency
+    because_of: beta
+  - service: gateway
+    symptom: latency
+    because_of: beta
+unaffected: [gamma, postgres]
+must_not_rank_as_origin: [alpha, gateway, gamma, postgres, loadgen, scenario_runner]
+excluded_from_ranking: [loadgen, scenario_runner]
+actions:
+  - service: beta
+    fault: {delay_ms: 800}
+load_rps: 2
+warmup_seconds: 0.2
+expected_trace:
+  mode: service_delay
+  delay_service: beta
+  fast_services: [gamma]
+  min_delay_ms: 650
+  max_fast_ms: 350
+cleanup:
+  - clear_service_faults
+  - reset_database_delay
+  - release_held_connections
+  - ensure_services_running
