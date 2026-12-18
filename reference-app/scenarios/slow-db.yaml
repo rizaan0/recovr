@@ -1,0 +1,34 @@
+id: slow-db
+title: Slow shared database queries
+hypothesis: An 800ms pg_sleep on the shared fault row slows both beta and gamma inside database spans. Neither client is the origin.
+misleading_symptom: Both branches look slow. Picking the slower client misses the shared database time.
+origins: [postgres]
+downstream_effects:
+  - service: beta
+    symptom: latency
+    because_of: postgres
+  - service: gamma
+    symptom: latency
+    because_of: postgres
+  - service: alpha
+    symptom: latency
+    because_of: postgres
+  - service: gateway
+    symptom: latency
+    because_of: postgres
+unaffected: []
+must_not_rank_as_origin: [gateway, alpha, beta, gamma, loadgen, scenario_runner]
+excluded_from_ranking: [loadgen, scenario_runner]
+actions:
+  - database: {query_delay_ms: 800}
+load_rps: 2
+warmup_seconds: 0.2
+expected_trace:
+  mode: db_delay
+  db_slow_services: [beta, gamma]
+  min_delay_ms: 650
+cleanup:
+  - clear_service_faults
+  - reset_database_delay
+  - release_held_connections
+  - ensure_services_running
