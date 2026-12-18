@@ -1,0 +1,33 @@
+id: db-pool
+title: Database connection limit exhausted
+hypothesis: The runner sets the non-superuser role connection limit to zero. Beta and gamma both fail when they open a database connection. Gateway liveness stays up. The runner that issues the limit change is harness, not an origin.
+misleading_symptom: Both clients error together. Choosing either client as the cause ignores the shared database refusal.
+origins: [postgres]
+downstream_effects:
+  - service: beta
+    symptom: errors
+    because_of: postgres
+  - service: gamma
+    symptom: errors
+    because_of: postgres
+  - service: alpha
+    symptom: errors
+    because_of: postgres
+  - service: gateway
+    symptom: errors
+    because_of: postgres
+unaffected: []
+must_not_rank_as_origin: [gateway, alpha, beta, gamma, loadgen, scenario_runner]
+excluded_from_ranking: [loadgen, scenario_runner]
+actions:
+  - database: {exhaust_connections: true}
+load_rps: 1
+warmup_seconds: 0.2
+expected_trace:
+  mode: connection_exhaustion
+  failing_services: [beta, gamma]
+cleanup:
+  - clear_service_faults
+  - reset_database_delay
+  - release_held_connections
+  - ensure_services_running
