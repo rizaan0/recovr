@@ -1,0 +1,22 @@
+id: surge
+title: Traffic surge without a fault
+hypothesis: A higher request rate with no fault flag keeps error rate at zero and stays inside the scenario latency bound. No service becomes an origin.
+misleading_symptom: The busiest service during a surge is not a root cause when the declared SLO still holds.
+origins: []
+downstream_effects: []
+unaffected: [gateway, alpha, beta, gamma, postgres]
+must_not_rank_as_origin: [gateway, alpha, beta, gamma, postgres, loadgen, scenario_runner]
+excluded_from_ranking: [loadgen, scenario_runner]
+actions: []
+load_rps: 4
+surge_rps: 15
+warmup_seconds: 0.5
+expected_trace:
+  mode: surge
+  max_p95_ms: 800
+  min_achieved_rps: 8
+cleanup:
+  - clear_service_faults
+  - reset_database_delay
+  - release_held_connections
+  - ensure_services_running
