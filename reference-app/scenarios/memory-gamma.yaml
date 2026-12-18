@@ -1,0 +1,25 @@
+id: memory-gamma
+title: Gradual memory growth in gamma
+hypothesis: Gamma retains allocations while requests still succeed. Callers are not the origin, and beta is on the other branch.
+misleading_symptom: A successful gateway call hides gamma's memory growth. Ranking only user-visible errors would miss the origin.
+origins: [gamma]
+downstream_effects: []
+unaffected: [gateway, alpha, beta, postgres]
+must_not_rank_as_origin: [gateway, alpha, beta, postgres, loadgen, scenario_runner]
+excluded_from_ranking: [loadgen, scenario_runner]
+actions:
+  - service: gamma
+    fault: {memory_mb: 80}
+load_rps: 2
+warmup_seconds: 0
+expected_trace:
+  mode: memory
+  memory_service: gamma
+  quiet_services: [beta]
+  min_growth_bytes: 30000000
+  max_peer_growth_bytes: 15000000
+cleanup:
+  - clear_service_faults
+  - reset_database_delay
+  - release_held_connections
+  - ensure_services_running
