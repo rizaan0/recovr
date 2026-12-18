@@ -1,0 +1,30 @@
+id: http-beta
+title: HTTP errors from beta
+hypothesis: Beta returns 500 for its business route. Alpha and gateway take that failure. Gamma stays successful.
+misleading_symptom: The entry service reports the error. The error is produced by beta, on one branch only.
+origins: [beta]
+downstream_effects:
+  - service: alpha
+    symptom: errors
+    because_of: beta
+  - service: gateway
+    symptom: errors
+    because_of: beta
+unaffected: [gamma, postgres]
+must_not_rank_as_origin: [alpha, gateway, gamma, postgres, loadgen, scenario_runner]
+excluded_from_ranking: [loadgen, scenario_runner]
+actions:
+  - service: beta
+    fault: {http_errors: true}
+load_rps: 2
+warmup_seconds: 0.2
+expected_trace:
+  mode: errors
+  error_service: beta
+  healthy_services: [gamma]
+  max_fast_ms: 350
+cleanup:
+  - clear_service_faults
+  - reset_database_delay
+  - release_held_connections
+  - ensure_services_running
