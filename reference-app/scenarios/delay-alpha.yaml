@@ -1,0 +1,28 @@
+id: delay-alpha
+title: Caller-local delay in alpha
+hypothesis: An 800ms delay inside alpha happens before beta does the work. Beta stays fast, so the callee is not the origin.
+misleading_symptom: Blaming the deepest dependency would select beta even though its handler and database span stay short.
+origins: [alpha]
+downstream_effects:
+  - service: gateway
+    symptom: latency
+    because_of: alpha
+unaffected: [beta, gamma, postgres]
+must_not_rank_as_origin: [gateway, beta, gamma, postgres, loadgen, scenario_runner]
+excluded_from_ranking: [loadgen, scenario_runner]
+actions:
+  - service: alpha
+    fault: {delay_ms: 800}
+load_rps: 2
+warmup_seconds: 0.2
+expected_trace:
+  mode: caller_delay
+  delay_service: alpha
+  fast_services: [beta, gamma]
+  min_delay_ms: 650
+  max_fast_ms: 350
+cleanup:
+  - clear_service_faults
+  - reset_database_delay
+  - release_held_connections
+  - ensure_services_running
