@@ -1,0 +1,33 @@
+id: concurrent
+title: Independent faults in beta and gamma
+hypothesis: Beta returns HTTP 500 while gamma burns CPU. The branches do not cause each other. A single collapsed cause drops one origin.
+misleading_symptom: Gateway observes both branches at once. The entry service is an effect of beta's errors, and gamma is a separate origin.
+origins: [beta, gamma]
+downstream_effects:
+  - service: alpha
+    symptom: errors
+    because_of: beta
+  - service: gateway
+    symptom: errors
+    because_of: beta
+unaffected: [postgres]
+must_not_rank_as_origin: [alpha, gateway, postgres, loadgen, scenario_runner]
+excluded_from_ranking: [loadgen, scenario_runner]
+actions:
+  - service: beta
+    fault: {http_errors: true}
+  - service: gamma
+    fault: {cpu: true, cpu_spin_ms: 200}
+load_rps: 2
+warmup_seconds: 0.5
+expected_trace:
+  mode: concurrent
+  error_service: beta
+  cpu_service: gamma
+  min_cores: 0.45
+  min_spin_ms: 150
+cleanup:
+  - clear_service_faults
+  - reset_database_delay
+  - release_held_connections
+  - ensure_services_running
