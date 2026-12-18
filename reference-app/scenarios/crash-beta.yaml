@@ -1,0 +1,30 @@
+id: crash-beta
+title: Beta process exit
+hypothesis: Beta exits. Alpha and gateway fail their calls to beta. Gamma keeps serving, and gateway liveness stays up.
+misleading_symptom: Alpha and gateway return errors. Those errors are the effect of beta being gone.
+origins: [beta]
+downstream_effects:
+  - service: alpha
+    symptom: errors
+    because_of: beta
+  - service: gateway
+    symptom: errors
+    because_of: beta
+unaffected: [gamma, postgres]
+must_not_rank_as_origin: [alpha, gateway, gamma, postgres, loadgen, scenario_runner]
+excluded_from_ranking: [loadgen, scenario_runner]
+actions:
+  - service: beta
+    fault: {crash: true}
+load_rps: 1
+warmup_seconds: 0.3
+expected_trace:
+  mode: crash
+  crash_service: beta
+  live_services: [gateway, alpha, gamma]
+  healthy_services: [gamma]
+cleanup:
+  - clear_service_faults
+  - reset_database_delay
+  - release_held_connections
+  - ensure_services_running
