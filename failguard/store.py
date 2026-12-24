@@ -17,8 +17,10 @@ class TelemetryStore:
         self._lock = threading.Lock()
         self.spans: deque[dict] = deque(maxlen=max_spans)
         self.metrics: dict[tuple[str, str], dict] = {}
+        self.metric_history: dict[tuple[str, str], deque[dict]] = defaultdict(lambda: deque(maxlen=max_samples))
         self.resources: dict[str, deque[dict]] = defaultdict(lambda: deque(maxlen=max_samples))
         self.health: dict[str, dict] = {}
+        self.health_history: dict[str, deque[dict]] = defaultdict(lambda: deque(maxlen=max_samples))
         self.events: deque[dict] = deque(maxlen=500)
         self.container_ids: dict[str, str] = {}
 
@@ -30,6 +32,7 @@ class TelemetryStore:
         key = (point["service"], point["name"])
         with self._lock:
             self.metrics[key] = point
+            self.metric_history[key].append(point)
 
     def add_resource(self, sample: dict) -> None:
         service = sample["service"]
@@ -82,6 +85,19 @@ class TelemetryStore:
     def add_health(self, sample: dict) -> None:
         with self._lock:
             self.health[sample["service"]] = sample
+            self.health_history[sample["service"]].append(sample)
+
+    def metric_points(self, service: str, name: str) -> list[dict]:
+        with self._lock:
+            return list(self.metric_history.get((service, name), ()))
+
+    def resource_points(self, service: str) -> list[dict]:
+        with self._lock:
+            return list(self.resources.get(service, ()))
+
+    def health_points(self, service: str) -> list[dict]:
+        with self._lock:
+            return list(self.health_history.get(service, ()))
 
     def spans_for(self, trace_id: str) -> list[dict]:
         with self._lock:

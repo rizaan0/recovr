@@ -1,0 +1,21 @@
+# Phase 3 prototype detector settings. These are fixture defaults, not product SLOs.
+version: phase3.v1
+services: [gateway, alpha, beta, gamma, postgres]
+warmup_samples: 8
+persistence_samples: 3
+recovery_samples: 3
+window_seconds: 15
+min_requests: 3
+cpu_percent: 70
+memory_rss_ratio: 1.4
+memory_growth_bytes: 20000000
+memory_slope_bytes_per_s: 800000
+latency_ms: 500
+latency_ratio: 3.0
+error_rate: 0.2
+isolation_forest:
+  enabled: true
+  n_estimators: 100
+  contamination: 0.05
+  min_train_samples: 8
+  random_state: 7

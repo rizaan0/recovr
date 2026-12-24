@@ -11,12 +11,16 @@ import psutil
 import uvicorn
 from fastapi import FastAPI, Request, Response
 
+from failguard.engine import DetectionEngine
+from failguard.features import snapshot
 from failguard.health import probe
+from failguard.rules import candidates
 from failguard.otlp import decode_metrics, decode_traces
 from failguard.resources import collect
 from failguard.store import TelemetryStore
 
 STORE = TelemetryStore(stale_after_s=float(os.environ.get("FAILGUARD_STALE_AFTER", "15")))
+ENGINE = DetectionEngine(STORE)
 app = FastAPI()
 _stop = threading.Event()
 
@@ -40,6 +44,7 @@ def _poll() -> None:
                     STORE.add_resource(sample)
             for sample in probe():
                 STORE.add_health(sample)
+            ENGINE.evaluate()
         except Exception:
             # Collection failure must not stop ingestion or the query API.
             pass
@@ -98,6 +103,26 @@ def trace(trace_id: str) -> dict:
 @app.get("/v1/events")
 def events() -> dict:
     return {"events": STORE.recent_events()}
+
+
+@app.get("/v1/anomalies")
+def anomalies() -> dict:
+    return {"anomalies": ENGINE.recent(), "open": ENGINE.state()["open"]}
+
+
+@app.get("/v1/coverage")
+def coverage() -> dict:
+    return ENGINE.state()
+
+
+@app.get("/v1/services/{service}/features")
+def features(service: str) -> dict:
+    current = snapshot(STORE, service, ENGINE.config)
+    return {
+        "features": current,
+        "baseline": ENGINE.baselines.get(service),
+        "candidates": candidates(current, ENGINE.baselines.get(service), ENGINE.config),
+    }
 
 
 @app.get("/v1/self")
