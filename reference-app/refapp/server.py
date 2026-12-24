@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import socket
 import threading
@@ -22,7 +23,7 @@ from opentelemetry.propagate import extract
 
 from refapp.db import query_fault_delay_ms
 from refapp.faults import FAULTS
-from refapp.telemetry import setup_telemetry
+from refapp.telemetry import record_request, setup_telemetry
 from refapp.topology import DB_CLIENTS, SERVICE_PEERS
 
 ROLE = os.environ.get("REF_ROLE", "")
@@ -120,6 +121,12 @@ def build_business(role: str) -> FastAPI:
             context = span.get_span_context()
             trace_id = format(context.trace_id, "032x")
             response.headers["X-Trace-Id"] = trace_id
+            elapsed_ms = 0.0
+            try:
+                elapsed_ms = float(json.loads(response.body).get("elapsed_ms") or 0)
+            except Exception:
+                elapsed_ms = 0.0
+            record_request(elapsed_ms, response.status_code)
         return response
 
     return app
