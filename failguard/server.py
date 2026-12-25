@@ -1,4 +1,4 @@
-"""Phase 2 query and ingestion API. This process does not diagnose or recover."""
+"""Query, ingestion, and on-request diagnosis API. This process does not recover."""
 
 from __future__ import annotations
 
@@ -11,16 +11,21 @@ import psutil
 import uvicorn
 from fastapi import FastAPI, Request, Response
 
+from failguard.diagnose import DiagnosisBook, investigate_store
 from failguard.engine import DetectionEngine
 from failguard.features import snapshot
+from failguard.graph import build_graph, load_declarations
 from failguard.health import probe
 from failguard.rules import candidates
 from failguard.otlp import decode_metrics, decode_traces
 from failguard.resources import collect
 from failguard.store import TelemetryStore
+from failguard.trace_analysis import analyze
 
 STORE = TelemetryStore(stale_after_s=float(os.environ.get("FAILGUARD_STALE_AFTER", "15")))
 ENGINE = DetectionEngine(STORE)
+DECLARATIONS = load_declarations()
+DIAGNOSES = DiagnosisBook()
 app = FastAPI()
 _stop = threading.Event()
 
@@ -98,6 +103,61 @@ def health(service: str) -> dict:
 @app.get("/v1/traces/{trace_id}")
 def trace(trace_id: str) -> dict:
     return {"trace_id": trace_id, "spans": STORE.spans_for(trace_id)}
+
+
+@app.get("/v1/traces/{trace_id}/analysis")
+def trace_analysis(trace_id: str) -> dict:
+    return analyze(trace_id, STORE.spans_for(trace_id))
+
+
+@app.get("/v1/graph")
+def graph(at: float | None = None) -> dict:
+    return build_graph(STORE.recent_spans(), DECLARATIONS).snapshot(at)
+
+
+@app.post("/v1/diagnose")
+def diagnose_now() -> dict:
+    return DIAGNOSES.add(investigate_store(STORE, ENGINE, DECLARATIONS))
+
+
+@app.get("/v1/diagnoses")
+def diagnoses() -> dict:
+    return {"diagnoses": DIAGNOSES.recent(), "latest": DIAGNOSES.latest()}
+
+
+@app.get("/v1/diagnoses/latest")
+def latest_diagnosis() -> dict:
+    latest = DIAGNOSES.latest()
+    if latest is None:
+        return {"status": "unknown", "diagnosis": None}
+    return latest
+
+
+@app.get("/v1/context")
+def context(at: float | None = None) -> dict:
+    cutoff = at if at is not None else time.time()
+    anomalies = [
+        item
+        for item in ENGINE.recent()
+        if item.get("start_time") is not None and item["start_time"] <= cutoff
+    ]
+    traces = []
+    for trace_id in STORE.trace_ids()[-20:]:
+        analysis = analyze(trace_id, STORE.spans_for(trace_id))
+        traces.append(
+            {
+                "trace_id": trace_id,
+                "status": analysis["status"],
+                "root_duration_ms": analysis.get("root_duration_ms"),
+                "critical_path": analysis.get("critical_path"),
+            }
+        )
+    return {
+        "at_time": cutoff,
+        "anomalies": anomalies,
+        "graph": build_graph(STORE.recent_spans(), DECLARATIONS).snapshot(cutoff),
+        "traces": traces,
+    }
 
 
 @app.get("/v1/events")
