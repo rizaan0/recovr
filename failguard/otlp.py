@@ -31,6 +31,8 @@ def decode_traces(payload: bytes) -> list[dict]:
                         "trace_id": span.trace_id.hex(),
                         "span_id": span.span_id.hex(),
                         "parent_span_id": span.parent_span_id.hex(),
+                        "kind": int(span.kind),
+                        "status_code": int(span.status.code),
                         "start_time_unix_nano": start,
                         "end_time_unix_nano": end,
                         "duration_ms": max(0.0, (end - start) / 1_000_000),
