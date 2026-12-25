@@ -103,6 +103,19 @@ class TelemetryStore:
         with self._lock:
             return [span for span in self.spans if span["trace_id"] == trace_id]
 
+    def recent_spans(self) -> list[dict]:
+        with self._lock:
+            return list(self.spans)
+
+    def trace_ids(self) -> list[str]:
+        with self._lock:
+            seen: list[str] = []
+            for span in self.spans:
+                trace_id = span.get("trace_id")
+                if trace_id and trace_id not in seen:
+                    seen.append(trace_id)
+            return seen
+
     def metric(self, service: str, name: str) -> dict:
         with self._lock:
             point = self.metrics.get((service, name))
