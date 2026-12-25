@@ -34,5 +34,11 @@ The query API listens on `http://127.0.0.1:8090`.
 - `GET /v1/services/{service}/resources`
 - `GET /v1/services/{service}/health`
 - `GET /v1/traces/{trace_id}`
+- `GET /v1/traces/{trace_id}/analysis`
+- `GET /v1/graph`
+- `GET /v1/context`
+- `POST /v1/diagnose`
+- `GET /v1/diagnoses`
+- `GET /v1/diagnoses/latest`
 
 A metric or resource that has not been observed is `unknown`, not zero.
