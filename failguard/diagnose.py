@@ -104,7 +104,10 @@ def investigate(
 
 def investigate_store(store, engine, declarations: list[tuple[str, str]] | None = None) -> dict:
     now = time.time()
-    spans = [span for span in store.recent_spans() if _span_time(span) >= now - RECENT_SPAN_SECONDS]
+    open_anomalies = engine.state()["open"]
+    starts = [event["start_time"] for event in open_anomalies if event.get("start_time") is not None]
+    cutoff = (min(starts) - 20.0) if starts else (now - RECENT_SPAN_SECONDS)
+    spans = [span for span in store.recent_spans() if _span_time(span) >= cutoff]
     graph = build_graph(spans, declarations).snapshot()
     names = set(engine.config["services"])
     names.update(node["id"] for node in graph["nodes"])
@@ -112,7 +115,7 @@ def investigate_store(store, engine, declarations: list[tuple[str, str]] | None 
     health = {name: store.health_for(name) for name in sorted(names)}
     return investigate(
         anomalies=engine.recent(),
-        open_anomalies=engine.state()["open"],
+        open_anomalies=open_anomalies,
         spans=spans,
         graph=graph,
         health=health,
@@ -135,18 +138,16 @@ def _trace_stats(spans: list[dict]) -> dict:
         if analysis["status"] != "ok":
             incomplete += 1
         raw = {span.get("span_id"): span for span in trace_spans if span.get("span_id")}
-        seen_services = set()
+        per_service: dict[str, dict] = {}
         for item in analysis.get("spans") or []:
             service = item.get("service")
             if not service:
                 continue
-            seen_services.add(service)
+            sample = per_service.setdefault(service, {"local_ms": 0.0, "wait_ms": 0.0, "duration_ms": 0.0, "error": False})
             source = raw.get(item["span_id"]) or {}
             attributes = source.get("attributes") or {}
-            bucket = services[service]
             if item.get("error"):
-                bucket["error"] = True
-                bucket["error_traces"].append(trace_id)
+                sample["error"] = True
             if int(item.get("kind") or 0) == CLIENT and not attributes.get("db.system"):
                 peer = attributes.get("peer.service") or attributes.get("ref.peer")
                 if peer:
@@ -161,12 +162,23 @@ def _trace_stats(spans: list[dict]) -> dict:
                     }
                 )
                 continue
-            bucket["local_ms"] = max(bucket["local_ms"], float(item.get("self_time_ms") or 0))
+            sample["local_ms"] = max(sample["local_ms"], float(item.get("self_time_ms") or 0))
             if int(item.get("kind") or 0) == SERVER:
-                bucket["wait_ms"] = max(bucket["wait_ms"], float(item.get("downstream_wait_ms") or 0))
-                bucket["duration_ms"] = max(bucket["duration_ms"], float(item.get("duration_ms") or 0))
-        for service in seen_services:
-            services[service]["traces"] += 1
+                sample["wait_ms"] = max(sample["wait_ms"], float(item.get("downstream_wait_ms") or 0))
+                sample["duration_ms"] = max(sample["duration_ms"], float(item.get("duration_ms") or 0))
+        for service, sample in per_service.items():
+            bucket = services[service]
+            bucket["local_samples"].append(sample["local_ms"])
+            bucket["wait_samples"].append(sample["wait_ms"])
+            bucket["duration_samples"].append(sample["duration_ms"])
+            bucket["traces"] += 1
+            if sample["error"]:
+                bucket["error_traces"].append(trace_id)
+    for bucket in services.values():
+        bucket["local_ms"] = _percentile(bucket["local_samples"], 0.75)
+        bucket["wait_ms"] = _percentile(bucket["wait_samples"], 0.75)
+        bucket["duration_ms"] = _percentile(bucket["duration_samples"], 0.75)
+        bucket["error"] = bucket["traces"] > 0 and len(bucket["error_traces"]) * 2 >= bucket["traces"]
     return {
         "trace_count": len(grouped),
         "incomplete_traces": incomplete,
@@ -183,8 +195,19 @@ def _service_bucket() -> dict:
         "duration_ms": 0.0,
         "error": False,
         "error_traces": [],
+        "local_samples": [],
+        "wait_samples": [],
+        "duration_samples": [],
         "traces": 0,
     }
+
+
+def _percentile(values: list[float], fraction: float) -> float:
+    if not values:
+        return 0.0
+    ordered = sorted(values)
+    index = min(len(ordered) - 1, max(0, int(round((len(ordered) - 1) * fraction))))
+    return ordered[index]
 
 
 def _involved(open_events: list[dict], stats: dict, health: dict[str, dict]) -> set[str]:
@@ -333,8 +356,8 @@ def _db_client_summaries(info: dict) -> list[dict]:
     for client, samples in sorted(info["clients"].items()):
         if not samples:
             continue
-        max_ms = max(float(sample["duration_ms"]) for sample in samples)
-        error = any(sample["error"] for sample in samples)
+        max_ms = _percentile([float(sample["duration_ms"]) for sample in samples], 0.75)
+        error = sum(1 for sample in samples if sample["error"]) * 2 >= len(samples)
         summaries.append(
             {
                 "client": client,
