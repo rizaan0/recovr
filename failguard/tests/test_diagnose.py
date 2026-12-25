@@ -182,6 +182,25 @@ def test_crash_uses_health_when_traces_are_incomplete():
     assert result["causes"][0]["node"] == "beta"
 
 
+def test_majority_recent_traces_outrank_leftover_slow_spans():
+    leftover = [{**span, "trace_id": "old"} for span in _slow_beta_spans()]
+    current = []
+    for copy in range(3):
+        current.extend(
+            [
+                _span("g", "gateway", start=0, end=820_000_000, name="GET /work", trace_id=f"new{copy}"),
+                _span("ga", "gateway", parent="g", kind=3, start=1_000_000, end=810_000_000, name="call alpha", trace_id=f"new{copy}"),
+                _span("a", "alpha", parent="ga", start=2_000_000, end=808_000_000, name="GET /work", trace_id=f"new{copy}"),
+                _span("ai", "alpha", parent="a", kind=1, start=3_000_000, end=803_000_000, name="injected_delay", trace_id=f"new{copy}"),
+                _span("ab", "alpha", parent="a", kind=3, start=804_000_000, end=807_000_000, name="call beta", trace_id=f"new{copy}"),
+                _span("b", "beta", parent="ab", start=805_000_000, end=806_500_000, name="GET /work", trace_id=f"new{copy}"),
+            ]
+        )
+    result = _run(leftover + current, [_anomaly("gateway", "latency_ms", 11, 1), _anomaly("alpha", "latency_ms", 12, 2)])
+    assert result["causes"][0]["node"] == "alpha"
+    assert "beta" not in {item["node"] for item in result["causes"]}
+
+
 def test_diagnosis_is_deterministic():
     spans = _slow_beta_spans()
     anomalies = [_anomaly("beta", "latency_ms"), _anomaly("gateway", "latency_ms", event_id=2)]
