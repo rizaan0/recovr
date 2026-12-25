@@ -1,1 +1,1 @@
-"""FailGuard monitoring foundation. No diagnosis or recovery."""
+"""FailGuard monitoring, detection, graph, and diagnosis. No recovery."""
