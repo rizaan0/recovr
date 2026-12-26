@@ -1,0 +1,23 @@
+name: FailGuard CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install FailGuard dependencies
+        run: pip install -r failguard/requirements.txt
+      - name: Validate FailGuard configuration
+        run: python -m failguard ci validate
+      # Smoke, verify, and staging experiments need a running application.
+      # They use the same CLI on any CI provider:
+      #   python -m failguard ci smoke
+      #   python -m failguard ci verify
+      #   python -m failguard experiment run cpu-alpha --confirm
