@@ -1,1 +1,1 @@
-"""FailGuard monitoring, detection, graph, and diagnosis. No recovery."""
+"""FailGuard monitoring, detection, graph, diagnosis, and guarded recovery."""
