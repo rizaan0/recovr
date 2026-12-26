@@ -1,0 +1,21 @@
+enabled: true
+environment: test
+allowed_environments: [test, staging]
+allowed_targets: [failguard-ref]
+target: failguard-ref
+max_duration_seconds: 70
+observe_seconds: 40
+token_env: FAILGUARD_EXPERIMENT_TOKEN
+failguard_url: http://127.0.0.1:8090
+scenarios_dir: reference-app/scenarios
+compose_dir: reference-app
+control:
+  gateway: http://127.0.0.1:19090
+  alpha: http://127.0.0.1:19091
+  beta: http://127.0.0.1:19092
+  gamma: http://127.0.0.1:19093
+business:
+  gateway: http://127.0.0.1:18080
+  alpha: http://127.0.0.1:18081
+  beta: http://127.0.0.1:18082
+  gamma: http://127.0.0.1:18083
