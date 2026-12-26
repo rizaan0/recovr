@@ -1,4 +1,4 @@
-"""Query, ingestion, and on-request diagnosis API. This process does not recover."""
+"""Query, ingestion, diagnosis, and recovery-policy API. Docker control stays in the executor."""
 
 from __future__ import annotations
 
@@ -6,18 +6,25 @@ import gzip
 import os
 import threading
 import time
+from pathlib import Path
 
 import psutil
 import uvicorn
-from fastapi import FastAPI, Request, Response
+from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
+from failguard.ci import smoke, validate, verify
 from failguard.diagnose import DiagnosisBook, investigate_store
+from failguard.experiments import ExperimentError, latest_report, request_stop, run_experiment
+from failguard.incidents import IncidentBook
 from failguard.engine import DetectionEngine
 from failguard.features import snapshot
 from failguard.graph import build_graph, load_declarations
 from failguard.health import probe
 from failguard.rules import candidates
 from failguard.otlp import decode_metrics, decode_traces
+from failguard.recovery import RecoveryBook
 from failguard.resources import collect
 from failguard.store import TelemetryStore
 from failguard.trace_analysis import analyze
@@ -26,6 +33,9 @@ STORE = TelemetryStore(stale_after_s=float(os.environ.get("FAILGUARD_STALE_AFTER
 ENGINE = DetectionEngine(STORE)
 DECLARATIONS = load_declarations()
 DIAGNOSES = DiagnosisBook()
+INCIDENTS = IncidentBook()
+RECOVERY = RecoveryBook()
+DASHBOARD = Path(__file__).with_name("dashboard")
 app = FastAPI()
 _stop = threading.Event()
 
@@ -50,8 +60,11 @@ def _poll() -> None:
             for sample in probe():
                 STORE.add_health(sample)
             ENGINE.evaluate()
+            INCIDENTS.sync(STORE, ENGINE, DECLARATIONS)
+            RECOVERY.evaluate(INCIDENTS.list(), STORE)
         except Exception:
             # Collection failure must not stop ingestion or the query API.
+            # A monitoring failure must not execute recovery.
             pass
         _stop.wait(2)
 
@@ -185,6 +198,124 @@ def features(service: str) -> dict:
     }
 
 
+@app.get("/v1/incidents")
+def incidents() -> dict:
+    return {"incidents": INCIDENTS.list()}
+
+
+@app.get("/v1/incidents/{incident_id}")
+def incident(incident_id: int) -> dict:
+    item = INCIDENTS.get(incident_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="incident not found")
+    return item
+
+
+@app.post("/v1/incidents/{incident_id}/acknowledge")
+def acknowledge_incident(incident_id: int) -> dict:
+    item = INCIDENTS.acknowledge(incident_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="incident not found")
+    return item
+
+
+@app.post("/v1/incidents/{incident_id}/resolve")
+def resolve_incident(incident_id: int) -> dict:
+    item = INCIDENTS.resolve(incident_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="incident not found")
+    return item
+
+
+@app.get("/v1/recovery")
+def recovery() -> dict:
+    return RECOVERY.snapshot()
+
+
+@app.post("/v1/recovery/request")
+def request_recovery(body: dict) -> dict:
+    service = str(body.get("service") or "")
+    action = str(body.get("action") or "restart")
+    if action != "restart" or not service:
+        raise HTTPException(status_code=400, detail="only a named service restart can be requested")
+    return RECOVERY.request(service, INCIDENTS.list(), STORE)
+
+
+@app.post("/v1/recovery/actions/{action_id}/approve")
+def approve_recovery(action_id: int) -> dict:
+    try:
+        return RECOVERY.approve(action_id, STORE)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="recovery action not found") from None
+
+
+@app.post("/v1/recovery/actions/{action_id}/reject")
+def reject_recovery(action_id: int) -> dict:
+    try:
+        return RECOVERY.reject(action_id)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="recovery action not found") from None
+
+
+@app.get("/v1/ci/validate")
+def ci_validate() -> dict:
+    return validate()
+
+
+@app.get("/v1/ci/smoke")
+def ci_smoke() -> dict:
+    return smoke()
+
+
+@app.get("/v1/ci/verify")
+def ci_verify() -> dict:
+    return verify()
+
+
+@app.get("/v1/experiments")
+def experiments_status() -> dict:
+    return latest_report()
+
+
+@app.post("/v1/experiments/run")
+def experiments_run(body: dict, request: Request) -> dict:
+    token = _experiment_token(request)
+    scenario = str(body.get("scenario") or "")
+    confirm = bool(body.get("confirm"))
+    target = body.get("target")
+    try:
+        return run_experiment(
+            scenario,
+            target=None if target is None else str(target),
+            confirm=confirm,
+            token=token,
+            require_token=True,
+        )
+    except ExperimentError as error:
+        raise HTTPException(status_code=403 if error.code == 2 else 400, detail=str(error)) from None
+
+
+@app.post("/v1/experiments/stop")
+def experiments_stop(request: Request) -> dict:
+    token = _experiment_token(request)
+    expected = os.environ.get("FAILGUARD_EXPERIMENT_TOKEN", "")
+    if not expected or token != expected:
+        raise HTTPException(status_code=403, detail="experiment token is missing or invalid")
+    return request_stop()
+
+
+def _experiment_token(request: Request) -> str | None:
+    header = request.headers.get("authorization") or ""
+    if header.lower().startswith("bearer "):
+        return header[7:]
+    return request.headers.get("x-failguard-experiment-token")
+
+
+@app.get("/")
+def dashboard_root() -> FileResponse:
+    return FileResponse(DASHBOARD / "index.html")
+
+
 @app.get("/v1/self")
 def self_health() -> dict:
     process = psutil.Process()
@@ -194,6 +325,10 @@ def self_health() -> dict:
         "cpu_percent": process.cpu_percent(interval=0.1),
         "ingestion_time": time.time(),
     }
+
+
+if DASHBOARD.exists():
+    app.mount("/dashboard", StaticFiles(directory=DASHBOARD, html=True), name="dashboard")
 
 
 def main() -> None:
