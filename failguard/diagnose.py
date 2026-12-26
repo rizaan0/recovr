@@ -102,9 +102,15 @@ def investigate(
     }
 
 
-def investigate_store(store, engine, declarations: list[tuple[str, str]] | None = None) -> dict:
+def investigate_store(
+    store,
+    engine,
+    declarations: list[tuple[str, str]] | None = None,
+    open_anomalies: list[dict] | None = None,
+) -> dict:
     now = time.time()
-    open_anomalies = engine.state()["open"]
+    if open_anomalies is None:
+        open_anomalies = engine.state()["open"]
     starts = [event["start_time"] for event in open_anomalies if event.get("start_time") is not None]
     cutoff = (min(starts) - 20.0) if starts else (now - RECENT_SPAN_SECONDS)
     spans = [span for span in store.recent_spans() if _span_time(span) >= cutoff]
