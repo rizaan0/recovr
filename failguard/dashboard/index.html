@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FailGuard</title>
+  <link rel="stylesheet" href="/dashboard/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <p class="eyebrow">FailGuard</p>
+      <h1>Service reliability</h1>
+    </div>
+    <div class="topbar-meta">
+      <span id="self-status" class="pill">checking</span>
+      <span id="updated-at" class="muted">waiting for backend</span>
+    </div>
+  </header>
+
+  <nav class="nav">
+    <button data-view="overview" class="active">Overview</button>
+    <button data-view="services">Services</button>
+    <button data-view="incidents">Incidents</button>
+    <button data-view="recovery">Recovery</button>
+    <button data-view="graph">Graph</button>
+    <button data-view="history">History</button>
+  </nav>
+
+  <main>
+    <section id="view-overview" class="view active"></section>
+    <section id="view-services" class="view"></section>
+    <section id="view-incidents" class="view"></section>
+    <section id="view-recovery" class="view"></section>
+    <section id="view-detail" class="view"></section>
+    <section id="view-graph" class="view"></section>
+    <section id="view-history" class="view"></section>
+  </main>
+
+  <script src="/dashboard/app.js"></script>
+</body>
+</html>
