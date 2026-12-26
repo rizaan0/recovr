@@ -1,0 +1,15 @@
+mode: recommend
+project: failguard-ref
+cooldown_seconds: 60
+max_attempts: 1
+verification_seconds: 8
+allowlist:
+  - beta
+services:
+  gateway: {kind: stateless}
+  alpha: {kind: stateless}
+  beta: {kind: stateless}
+  gamma: {kind: stateless}
+  postgres: {kind: stateful}
+executor:
+  url: http://127.0.0.1:8091
