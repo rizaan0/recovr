@@ -1,6 +1,7 @@
-"""Run the monitoring server or doctor.
+"""Run the monitoring server, executor, or doctor.
 
   python -m failguard serve
+  python -m failguard executor
   python -m failguard doctor
 """
 
@@ -9,6 +10,7 @@ from __future__ import annotations
 import sys
 
 from failguard.doctor import run
+from failguard.executor import main as executor
 from failguard.server import main as serve
 
 
@@ -17,6 +19,9 @@ def main() -> None:
     if command == "serve":
         serve()
         return
+    if command == "executor":
+        executor()
+        return
     if command == "doctor":
         code, findings = run()
         if not findings:
@@ -24,7 +29,7 @@ def main() -> None:
         for finding in findings:
             print(f"doctor: {finding}")
         raise SystemExit(code)
-    raise SystemExit("usage: python -m failguard [serve|doctor]")
+    raise SystemExit("usage: python -m failguard [serve|executor|doctor]")
 
 
 if __name__ == "__main__":
