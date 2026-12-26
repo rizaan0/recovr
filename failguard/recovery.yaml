@@ -1,0 +1,15 @@
+# Phase 7 prototype policy. Automatic recovery stays off unless mode is changed.
+mode: observe
+project: failguard-ref
+cooldown_seconds: 60
+max_attempts: 1
+verification_seconds: 8
+allowlist: []
+services:
+  gateway: {kind: stateless}
+  alpha: {kind: stateless}
+  beta: {kind: stateless}
+  gamma: {kind: stateless}
+  postgres: {kind: stateful}
+executor:
+  url: http://127.0.0.1:8091
