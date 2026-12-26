@@ -1,0 +1,39 @@
+# CI checks are deterministic. A passing result is not proof of full reliability.
+failguard_url: http://127.0.0.1:8090
+configs:
+  - failguard/detect.yaml
+  - failguard/recovery.yaml
+  - failguard/dependencies.yaml
+  - failguard/ci.yaml
+  - failguard/experiments.yaml
+smoke:
+  - name: gateway-live
+    url: http://127.0.0.1:18080/live
+    expect_status: 200
+    block: true
+  - name: gateway-ready
+    url: http://127.0.0.1:18080/ready
+    expect_status: 200
+    block: true
+  - name: gateway-work
+    url: http://127.0.0.1:18080/work
+    expect_status: 200
+    block: true
+  - name: alpha-live
+    url: http://127.0.0.1:18081/live
+    expect_status: 200
+    block: true
+  - name: beta-live
+    url: http://127.0.0.1:18082/live
+    expect_status: 200
+    block: true
+  - name: gamma-live
+    url: http://127.0.0.1:18083/live
+    expect_status: 200
+    block: true
+verify:
+  require_failguard: true
+  services: [gateway, alpha, beta, gamma]
+  block_unhealthy: true
+  block_unknown_health: true
+  block_unknown_telemetry: false
